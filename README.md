@@ -35,13 +35,13 @@ cargo run -- --use-fake-tv --server-mac-addr "00:11:22:33:44:55"
 Set the OAuth flags (or corresponding environment variables) alongside the TV options:
 
 ```bash
-OAUTH_CLIENT_SECRET="<32+ random bytes>" \
-OAUTH_SIGNING_KEY="<separate 32+ random bytes>" \
 cargo run -- \
   --lg-mac-addr "AA:BB:CC:DD:EE:FF" \
   --lg-keycode "MY_KEY" \
   --server-mac-addr "00:11:22:33:44:55" \
   --oauth-client-id "google-home-cecvol" \
+  --oauth-client-secret-file "/path/to/client-secret" \
+  --oauth-signing-key-file "/path/to/signing-key" \
   --google-project-id "your-google-home-project-id"
 ```
 

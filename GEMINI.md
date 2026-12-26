@@ -56,7 +56,7 @@ cargo run -- \
 - `--lg-mac-addr` / `LG_MAC_ADDR`: Target TV MAC (required unless `--use-fake-tv`).
 - `--lg-keycode` / `LG_KEYCODE`: Pairing key for LG TV (required unless `--use-fake-tv`).
 - `--server-mac-addr` / `SERVER_MAC_ADDR` (Required): MAC address of the server (used for WoL).
-- `--oauth-client-id` / `OAUTH_CLIENT_ID`, `--oauth-client-secret` / `OAUTH_CLIENT_SECRET`, `--oauth-signing-key` / `OAUTH_SIGNING_KEY`: Enable Google Home OAuth 2.0 endpoints.
+- `--oauth-client-id` / `OAUTH_CLIENT_ID`, `--oauth-client-secret-file` / `OAUTH_CLIENT_SECRET_FILE`, `--oauth-signing-key-file` / `OAUTH_SIGNING_KEY_FILE`: Enable Google Home OAuth 2.0 endpoints.
 - `--google-project-id` / `GOOGLE_PROJECT_ID`, `--oauth-redirect-uri` / `OAUTH_REDIRECT_URIS`: Allowed OAuth redirect URIs.
 - `--volume-step-size` / `VOLUME_STEP_SIZE`: Relative volume step size advertised to Google Home (default `1`).
 
