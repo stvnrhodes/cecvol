@@ -1,6 +1,7 @@
 use crate::action::devices::FulfillmentRequest;
 use crate::action::fulfillment::FulfillmentHandler;
 use crate::oauth::OAuthServer;
+use crate::gamemode::GameModeController;
 use log::{error, info, warn};
 use serde::Serialize;
 use serde_json::json;
@@ -15,6 +16,7 @@ const MAX_FULFILLMENT_BODY_BYTES: usize = 64 * 1024;
 pub struct AppState {
     pub fulfillment: FulfillmentHandler,
     pub oauth: Option<Arc<OAuthServer>>,
+    pub gamemode: Option<Arc<GameModeController>>,
 }
 
 enum BodyReadError {
@@ -207,6 +209,78 @@ fn google_fulfillment(app_state: &AppState, request: &mut Request) -> Response<C
     fulfillment(app_state, request, &agent_user_id)
 }
 
+fn host_status(app_state: &AppState) -> Response<Cursor<Vec<u8>>> {
+    let Some(gamemode) = &app_state.gamemode else {
+        return json_response(&json!({
+            "error": "host_control_not_configured"
+        }))
+        .with_status_code(StatusCode(503));
+    };
+    json_response(&gamemode.status())
+        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
+}
+
+fn host_gamemode(app_state: &AppState, enabled: bool) -> Response<Cursor<Vec<u8>>> {
+    let Some(gamemode) = &app_state.gamemode else {
+        return json_response(&json!({
+            "error": "host_control_not_configured"
+        }))
+        .with_status_code(StatusCode(503));
+    };
+
+    match gamemode.set_gamemode(enabled) {
+        Ok(status) => json_response(&status),
+        Err(e) => {
+            error!("Failed to set Game Mode to {enabled}: {e}");
+            json_response(&json!({
+                "error": "gamemode_error",
+                "message": e
+            }))
+            .with_status_code(StatusCode(502))
+        }
+    }
+}
+
+fn host_wake(app_state: &AppState) -> Response<Cursor<Vec<u8>>> {
+    let Some(gamemode) = &app_state.gamemode else {
+        return json_response(&json!({
+            "error": "host_control_not_configured"
+        }))
+        .with_status_code(StatusCode(503));
+    };
+    match gamemode.wake() {
+        Ok(()) => json_response(&json!({ "ok": true })),
+        Err(e) => {
+            error!("Failed to wake host: {e}");
+            json_response(&json!({
+                "error": "wake_error",
+                "message": e
+            }))
+            .with_status_code(StatusCode(502))
+        }
+    }
+}
+
+fn host_sleep(app_state: &AppState) -> Response<Cursor<Vec<u8>>> {
+    let Some(gamemode) = &app_state.gamemode else {
+        return json_response(&json!({
+            "error": "host_control_not_configured"
+        }))
+        .with_status_code(StatusCode(503));
+    };
+    match gamemode.sleep() {
+        Ok(()) => json_response(&json!({ "ok": true })),
+        Err(e) => {
+            error!("Failed to put host to sleep: {e}");
+            json_response(&json!({
+                "error": "sleep_error",
+                "message": e
+            }))
+            .with_status_code(StatusCode(502))
+        }
+    }
+}
+
 fn varz() -> Response<Cursor<Vec<u8>>> {
     let metrics = prometheus::gather();
     let encoder = prometheus::TextEncoder::new();
@@ -234,6 +308,11 @@ fn route(app_state: &AppState, req: &mut Request) -> Response<Cursor<Vec<u8>>> {
         (Method::Get, "/oauth/authorize") => oauth_authorize(app_state, req),
         (Method::Post, "/oauth/token") => oauth_token(app_state, req),
         (Method::Post, "/google/fulfillment") => google_fulfillment(app_state, req),
+        (Method::Get, "/host/status") => host_status(app_state),
+        (Method::Post, "/host/wake") => host_wake(app_state),
+        (Method::Post, "/host/sleep") => host_sleep(app_state),
+        (Method::Post, "/host/gamemode/start") => host_gamemode(app_state, true),
+        (Method::Post, "/host/gamemode/stop") => host_gamemode(app_state, false),
         _ => Response::from_data(Vec::new()).with_status_code(StatusCode(404)),
     }
 }

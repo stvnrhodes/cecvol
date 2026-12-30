@@ -1,6 +1,5 @@
 use crate::action::devices::{Execution, FulfillmentRequest, FulfillmentResponse, RequestPayload};
 use crate::tv::{self, TVConnection, TVError};
-use crate::wol;
 use log::{error, info};
 use serde_json::{json, Map, Value};
 use std::sync::{Arc, Mutex};
@@ -11,7 +10,6 @@ const MAX_RELATIVE_VOLUME_STEPS: i32 = 25;
 #[derive(Clone)]
 pub struct FulfillmentHandler {
     pub tv: Arc<Mutex<Box<dyn TVConnection + Sync + Send>>>,
-    pub server_mac_addr: [u8; 6],
     pub volume_step_size: i32,
 }
 
@@ -261,12 +259,6 @@ impl FulfillmentHandler {
                                         error!("Failed to turn on/off: {}", err);
                                         map_tv_error(&err)
                                     }),
-                                Execution::WakeOnLan {} => {
-                                    wol::wake(self.server_mac_addr).map_err(|err| {
-                                        error!("Failed to wake on lan: {}", err);
-                                        "transientError"
-                                    })
-                                }
                                 Execution::MediaPause {} | Execution::MediaResume {} => {
                                     tv.send_key(tv::Key::Ok).map_err(|err| {
                                         error!("Failed to pause/resume via OK key: {}", err);
@@ -443,7 +435,6 @@ mod tests {
             muted: false,
         };
         let handler = FulfillmentHandler {
-            server_mac_addr: [0; 6],
             tv: Arc::new(Mutex::new(Box::new(mock))),
             volume_step_size: 3,
         };

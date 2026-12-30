@@ -21,6 +21,10 @@
             box-sizing: border-box;
         }
 
+        [hidden] {
+            display: none !important;
+        }
+
         body {
             margin: 0;
             padding: 12px 16px;
@@ -99,7 +103,7 @@
         .volume,
         .inputs,
         .menu,
-        .wol {
+        .host-controls {
             display: grid;
             gap: clamp(8px, 1.2dvh, 12px);
         }
@@ -110,12 +114,30 @@
         }
 
         .inputs,
-        .menu {
+        .menu,
+        .host-controls {
             grid-template-columns: repeat(2, 1fr);
         }
 
-        .wol {
-            grid-template-columns: 1fr;
+        .remote .host-controls .mdc-button {
+            padding: 0 8px;
+            gap: 4px;
+            white-space: nowrap;
+            font-size: clamp(0.85rem, 1.9dvh, 1.05rem);
+        }
+
+        .host-status {
+            margin: -6px 0 0;
+            padding: 2px 8px;
+            text-align: center;
+            font-family: Roboto, sans-serif;
+            font-size: 0.85rem;
+            color: #555;
+        }
+
+        .remote .mdc-button.power-off:not(:disabled) {
+            background-color: #b71c1c;
+            color: #fff;
         }
 
         .volume-slider-row {
@@ -162,7 +184,7 @@
             color: #fff;
         }
 
-        .remote .mdc-button.power-on {
+        .remote .mdc-button.power-on:not(:disabled) {
             background-color: #2e7d32;
             color: #fff;
         }
@@ -382,10 +404,240 @@
                 }
             });
         }
-        function wol() {
-            executeCommand({
-                'command': 'action.devices.commands.wol'
-            })
+        function showError(msg) {
+            const el = document.getElementById("status");
+            el.textContent = msg;
+            el.style.visibility = "visible";
+        }
+        function clearError() {
+            document.getElementById("status").style.visibility = "hidden";
+        }
+        function parseErrorResponse(resp) {
+            return resp.text().then(text => {
+                try {
+                    const obj = JSON.parse(text);
+                    return obj.message || obj.error || `HTTP ${resp.status}`;
+                } catch (_) {
+                    return text || `HTTP ${resp.status}`;
+                }
+            });
+        }
+        let hostControlConfigured = false;
+        let currentHostState = null;
+        let hostPollTimer = null;
+        let hostPollRemaining = 0;
+        let hostActionInFlight = false;
+        let hostPollSeq = 0;
+        let wakingUntil = 0;
+        let sleepingUntil = 0;
+
+        function postHost(path) {
+            return fetch(path, {
+                method: 'POST',
+                mode: 'same-origin'
+            }).then(resp => {
+                if (!resp.ok) {
+                    return parseErrorResponse(resp).then(msg => { throw new Error(msg); });
+                }
+                return resp.json();
+            });
+        }
+
+        function setHostControlsVisible(visible) {
+            hostControlConfigured = visible;
+            const controls = document.getElementById('host-controls');
+            const statusEl = document.getElementById('host-status');
+            if (controls) controls.hidden = !visible;
+            if (statusEl && !visible) statusEl.hidden = true;
+        }
+
+        function applyHostState(st) {
+            currentHostState = st || null;
+            const powerBtn = document.getElementById('host-power-btn');
+            const powerLabel = document.getElementById('host-power-label');
+            const btn = document.getElementById('gamemode-btn');
+            const label = document.getElementById('gamemode-label');
+            const statusEl = document.getElementById('host-status');
+            if (!btn || !label || !statusEl) return;
+
+            if (!st) {
+                if (powerBtn) {
+                    powerBtn.classList.remove('power-off');
+                    powerBtn.disabled = false;
+                }
+                if (powerLabel) powerLabel.textContent = 'Wake PC';
+                label.textContent = 'Game Mode';
+                btn.classList.remove('power-on');
+                btn.disabled = false;
+                statusEl.textContent = '';
+                statusEl.hidden = true;
+                return;
+            }
+
+            if (st.reachable) {
+                wakingUntil = 0;
+            } else {
+                sleepingUntil = 0;
+            }
+            const sleeping = st.reachable && Date.now() < sleepingUntil;
+            const wakingManual = !st.reachable && Date.now() < wakingUntil;
+            const busy = sleeping || wakingManual || Boolean(st.waking);
+
+            if (powerBtn) {
+                powerBtn.classList.toggle('power-off', Boolean(st.reachable));
+                powerBtn.disabled = busy;
+            }
+            if (powerLabel) {
+                powerLabel.textContent = st.reachable ? 'Sleep PC' : 'Wake PC';
+            }
+
+            btn.classList.toggle('power-on', Boolean(st.gamemode));
+            btn.setAttribute('aria-pressed', st.gamemode ? 'true' : 'false');
+            btn.disabled = busy;
+
+            if (sleeping) {
+                label.textContent = 'Game Mode';
+                statusEl.textContent = 'Putting PC to sleep...';
+                statusEl.hidden = false;
+                return;
+            }
+
+            if (st.waking) {
+                label.textContent = 'Waking...';
+                statusEl.textContent = 'Waking PC for Game Mode...';
+                statusEl.hidden = false;
+                startHostPolling(20);
+                return;
+            }
+
+            if (wakingManual) {
+                label.textContent = 'Game Mode';
+                statusEl.textContent = 'Waking PC...';
+                statusEl.hidden = false;
+                return;
+            }
+
+            if (!st.reachable) {
+                label.textContent = 'Game Mode';
+                statusEl.textContent = 'PC asleep / unreachable';
+                statusEl.hidden = false;
+                return;
+            }
+
+            label.textContent = 'Game Mode';
+            statusEl.textContent = '';
+            statusEl.hidden = true;
+        }
+
+        function stopHostPolling() {
+            if (hostPollTimer !== null) {
+                clearTimeout(hostPollTimer);
+                hostPollTimer = null;
+            }
+            hostPollRemaining = 0;
+        }
+
+        function startHostPolling(count) {
+            if (!hostControlConfigured) return;
+            hostPollRemaining = Math.max(hostPollRemaining, count);
+            if (hostPollTimer !== null) return;
+            const tick = () => {
+                hostPollTimer = null;
+                if (hostPollRemaining <= 0 || document.hidden || !hostControlConfigured) {
+                    hostPollRemaining = 0;
+                    return;
+                }
+                hostPollRemaining -= 1;
+                refreshHostState().finally(() => {
+                    if (hostPollRemaining > 0 && !document.hidden && hostControlConfigured && hostPollTimer === null) {
+                        hostPollTimer = setTimeout(tick, 3000);
+                    }
+                });
+            };
+            hostPollTimer = setTimeout(tick, 3000);
+        }
+
+        function refreshHostState() {
+            const seq = ++hostPollSeq;
+            return fetch('/host/status', { mode: 'same-origin', cache: 'no-store' })
+                .then(resp => {
+                    if (resp.status === 503) {
+                        setHostControlsVisible(false);
+                        stopHostPolling();
+                        return null;
+                    }
+                    if (!resp.ok) return null;
+                    setHostControlsVisible(true);
+                    return resp.json();
+                })
+                .then(data => {
+                    if (seq === hostPollSeq && !hostActionInFlight && data) {
+                        applyHostState(data);
+                    }
+                })
+                .catch(() => {});
+        }
+
+        function toggleGameMode() {
+            if (hostActionInFlight) return;
+            hostActionInFlight = true;
+            hostPollSeq += 1;
+            sleepingUntil = 0;
+            wakingUntil = 0;
+            const enable = !(currentHostState && currentHostState.gamemode);
+            const btn = document.getElementById('gamemode-btn');
+            const powerBtn = document.getElementById('host-power-btn');
+            if (btn) btn.disabled = true;
+            if (powerBtn) powerBtn.disabled = true;
+            postHost(enable ? '/host/gamemode/start' : '/host/gamemode/stop')
+                .then(data => {
+                    hostActionInFlight = false;
+                    clearError();
+                    applyHostState(data);
+                    if (data.waking || data.gamemode !== enable) {
+                        startHostPolling(enable ? 20 : 5);
+                    }
+                })
+                .catch(e => {
+                    hostActionInFlight = false;
+                    console.log(e);
+                    showError(e.message || String(e));
+                    applyHostState(currentHostState);
+                    refreshHostState();
+                });
+        }
+
+        function toggleHostPower() {
+            if (!hostControlConfigured || hostActionInFlight) return;
+            const isAwake = Boolean(currentHostState && currentHostState.reachable);
+            if (isAwake && !confirm('Put PC to sleep?')) return;
+            hostActionInFlight = true;
+            hostPollSeq += 1;
+            const powerBtn = document.getElementById('host-power-btn');
+            const gamemodeBtn = document.getElementById('gamemode-btn');
+            if (powerBtn) powerBtn.disabled = true;
+            if (gamemodeBtn) gamemodeBtn.disabled = true;
+            postHost(isAwake ? '/host/sleep' : '/host/wake')
+                .then(() => {
+                    hostActionInFlight = false;
+                    clearError();
+                    if (isAwake) {
+                        sleepingUntil = Date.now() + 15000;
+                        wakingUntil = 0;
+                    } else {
+                        wakingUntil = Date.now() + 15000;
+                        sleepingUntil = 0;
+                    }
+                    applyHostState(currentHostState || { reachable: isAwake, gamemode: false, waking: false });
+                    startHostPolling(10);
+                })
+                .catch(e => {
+                    hostActionInFlight = false;
+                    console.log(e);
+                    showError(e.message || String(e));
+                    applyHostState(currentHostState);
+                    refreshHostState();
+                });
         }
         function setInput(newInput) {
             executeCommand({
@@ -547,6 +799,7 @@
         window.addEventListener('DOMContentLoaded', () => {
             initRepeatButtons();
             refreshState();
+            refreshHostState();
         });
         window.addEventListener('blur', () => {
             if (stopActiveRepeat) stopActiveRepeat();
@@ -554,8 +807,10 @@
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 if (stopActiveRepeat) stopActiveRepeat();
+                stopHostPolling();
             } else {
                 refreshState();
+                refreshHostState();
             }
         });
     </script>
@@ -647,12 +902,17 @@
                 hdmi4
             </button>
         </div>
-        <div class="wol">
-            <button class="mdc-button mdc-button--raised" onclick="wol()">
+        <div id="host-controls" class="host-controls" hidden>
+            <button id="host-power-btn" class="mdc-button mdc-button--raised" onclick="toggleHostPower()">
                 <span class="mdc-button__ripple"></span>
-                <i class="material-icons">transcribe</i>&nbsp;Wake Serpens
+                <i class="material-icons">power_settings_new</i><span id="host-power-label">Wake PC</span>
+            </button>
+            <button id="gamemode-btn" class="mdc-button mdc-button--raised" onclick="toggleGameMode()" aria-pressed="false">
+                <span class="mdc-button__ripple"></span>
+                <i class="material-icons">sports_esports</i><span id="gamemode-label">Game Mode</span>
             </button>
         </div>
+        <p id="host-status" class="host-status" hidden></p>
         <div class="menu">
             <button class="mdc-button mdc-button--raised" onclick="sendKey('home')" aria-label="Home">
                 <span class="mdc-button__ripple"></span>

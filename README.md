@@ -14,6 +14,7 @@ Originally built for a Raspberry Pi connected to an LG OLED-C9 over HDMI-CEC, it
 - **Web UI & WearOS:** Both call `/fulfillment` using Google Smart Home Action JSON payloads (`QUERY` / `EXECUTE`), assuming authentication is handled by a reverse proxy in front of the server.
 - **Google Home Cloud-to-Cloud:** Exposes `/oauth/authorize` (expects an authenticated user header such as `Remote-Email` or `Remote-User` from a reverse proxy), `/oauth/token`, and `/google/fulfillment` (authenticated via HMAC-SHA256 Bearer tokens) supporting `SYNC`, `QUERY`, `EXECUTE`, and `DISCONNECT`.
 - **Metrics:** Prometheus metrics at `/varz`.
+- **Optional Host Control:** Pass `--gamemode-addr host:port` (or `GAMEMODE_ADDR`) together with `--server-mac-addr` (or `SERVER_MAC_ADDR`) to enable **Game Mode** toggle (with automatic Wake-on-LAN if asleep) and **Wake / Sleep PC** toggle controls in the web remote via `/host/status`, `/host/wake`, `/host/sleep`, `/host/gamemode/start`, and `/host/gamemode/stop`.
 
 ## Build & Run
 
@@ -23,11 +24,10 @@ cargo build --release
 # Run against an LG TV over LAN
 cargo run -- \
   --lg-mac-addr "AA:BB:CC:DD:EE:FF" \
-  --lg-keycode "MY_KEY" \
-  --server-mac-addr "00:11:22:33:44:55"
+  --lg-keycode "MY_KEY"
 
 # Run locally with an in-memory fake TV (no hardware needed)
-cargo run -- --use-fake-tv --server-mac-addr "00:11:22:33:44:55"
+cargo run -- --use-fake-tv
 ```
 
 ### Enabling Google Home Cloud-to-Cloud
@@ -38,7 +38,6 @@ Set the OAuth flags (or corresponding environment variables) alongside the TV op
 cargo run -- \
   --lg-mac-addr "AA:BB:CC:DD:EE:FF" \
   --lg-keycode "MY_KEY" \
-  --server-mac-addr "00:11:22:33:44:55" \
   --oauth-client-id "google-home-cecvol" \
   --oauth-client-secret-file "/path/to/client-secret" \
   --oauth-signing-key-file "/path/to/signing-key" \

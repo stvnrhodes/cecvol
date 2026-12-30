@@ -1,4 +1,5 @@
 use cecvol::action::fulfillment::FulfillmentHandler;
+use cecvol::gamemode::GameModeController;
 use cecvol::lgip;
 use cecvol::oauth;
 use cecvol::server::{self, AppState};
@@ -32,9 +33,9 @@ struct Args {
     #[arg(long, env = "LG_MAC_ADDR")]
     lg_mac_addr: Option<String>,
 
-    /// Server MAC address for WoL, in xx:xx:xx:xx:xx:xx form.
+    /// Server MAC address for WoL, in xx:xx:xx:xx:xx:xx form (required when --gamemode-addr is set).
     #[arg(long, env = "SERVER_MAC_ADDR")]
-    server_mac_addr: String,
+    server_mac_addr: Option<String>,
 
     /// OAuth 2.0 client ID for Google Home Cloud-to-Cloud account linking.
     #[arg(long, env = "OAUTH_CLIENT_ID")]
@@ -59,6 +60,10 @@ struct Args {
     /// Default relative volume step size advertised to Google Home.
     #[arg(long, env = "VOLUME_STEP_SIZE", default_value_t = 1)]
     volume_step_size: i32,
+
+    /// Address (host:port) of the remote host HTTP control daemon.
+    #[arg(long, env = "GAMEMODE_ADDR")]
+    gamemode_addr: Option<String>,
 }
 
 fn parse_mac(s: &str) -> Result<[u8; 6], Box<dyn std::error::Error>> {
@@ -143,13 +148,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(lgip::LGTV::new(args.lg_addr.clone(), tv_mac_addr, keycode))
     };
 
+    let gamemode = match &args.gamemode_addr {
+        Some(addr) => {
+            let mac_str = args.server_mac_addr.as_deref().ok_or(
+                "--server-mac-addr / SERVER_MAC_ADDR is required when --gamemode-addr is set",
+            )?;
+            let server_mac_addr = parse_mac(mac_str)?;
+            info!("Host control enabled (addr={addr})");
+            Some(Arc::new(GameModeController::new(
+                addr.clone(),
+                server_mac_addr,
+            )))
+        }
+        None => None,
+    };
+
     let app_state = AppState {
         fulfillment: FulfillmentHandler {
             tv: Arc::new(Mutex::new(tv)),
-            server_mac_addr: parse_mac(&args.server_mac_addr)?,
             volume_step_size: args.volume_step_size,
         },
         oauth: build_oauth_server(&args)?,
+        gamemode,
     };
 
     server::run(&args.http_addr, app_state)

@@ -278,13 +278,10 @@ fun WearApp() {
           Chip(
             modifier = contentModifier,
             onClick = {
-              sendPostRequest(
-                Execution(command = "action.devices.commands.wol"),
-                context,
-              )
+              sendHostPostRequest("/host/wake", context)
             },
             label = {
-              Text(text = "Wake Serpens", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(text = "Wake PC", maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
             icon = {
               Icon(
@@ -366,6 +363,21 @@ fun WearApp() {
           }
         }
       }
+    }
+  }
+}
+
+fun sendHostPostRequest(path: String, context: Context) {
+  CoroutineScope(Dispatchers.IO).launch {
+    val settings = context.dataStore.data.first()
+    val mURL = URL("https://" + settings[WEBSITE_URL_PREF] + path)
+    val auth = settings[WEBSITE_USERNAME_PREF] + ":" + settings[WEBSITE_PASSWORD_PREF]
+    with(mURL.openConnection() as HttpURLConnection) {
+      requestMethod = "POST"
+      setRequestProperty(
+        "Authorization", "Basic " + Base64.encodeToString(auth.toByteArray(), Base64.DEFAULT)
+      )
+      Log.d("post", "POST $path Response Code : $responseCode")
     }
   }
 }

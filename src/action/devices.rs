@@ -86,10 +86,6 @@ pub enum Execution {
         on: bool, // Whether to turn the device on or off.
     },
 
-    // For triggering WakeOnLAN packet, not a real Google Smart Home command.
-    #[serde(rename = "action.devices.commands.wol")]
-    WakeOnLan {},
-
     // Pause media playback.
     #[serde(rename = "action.devices.commands.mediaPause")]
     MediaPause {},
