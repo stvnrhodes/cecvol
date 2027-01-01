@@ -422,7 +422,7 @@
                 }
             });
         }
-        let hostControlConfigured = false;
+        let hostControlConfigured = true;
         let currentHostState = null;
         let hostPollTimer = null;
         let hostPollRemaining = 0;
@@ -443,12 +443,13 @@
             });
         }
 
-        function setHostControlsVisible(visible) {
-            hostControlConfigured = visible;
-            const controls = document.getElementById('host-controls');
-            const statusEl = document.getElementById('host-status');
-            if (controls) controls.hidden = !visible;
-            if (statusEl && !visible) statusEl.hidden = true;
+        function setHostControlsEnabled(enabled) {
+            if (hostControlConfigured === enabled) return;
+            hostControlConfigured = enabled;
+            const powerBtn = document.getElementById('host-power-btn');
+            const gamemodeBtn = document.getElementById('gamemode-btn');
+            if (powerBtn) powerBtn.disabled = !enabled;
+            if (gamemodeBtn) gamemodeBtn.disabled = !enabled;
         }
 
         function applyHostState(st) {
@@ -463,12 +464,12 @@
             if (!st) {
                 if (powerBtn) {
                     powerBtn.classList.remove('power-off');
-                    powerBtn.disabled = false;
+                    powerBtn.disabled = !hostControlConfigured;
                 }
                 if (powerLabel) powerLabel.textContent = 'Wake PC';
                 label.textContent = 'Game Mode';
                 btn.classList.remove('power-on');
-                btn.disabled = false;
+                btn.disabled = !hostControlConfigured;
                 statusEl.textContent = '';
                 statusEl.hidden = true;
                 return;
@@ -485,7 +486,7 @@
 
             if (powerBtn) {
                 powerBtn.classList.toggle('power-off', Boolean(st.reachable));
-                powerBtn.disabled = busy;
+                powerBtn.disabled = !hostControlConfigured || busy;
             }
             if (powerLabel) {
                 powerLabel.textContent = st.reachable ? 'Sleep PC' : 'Wake PC';
@@ -493,7 +494,7 @@
 
             btn.classList.toggle('power-on', Boolean(st.gamemode));
             btn.setAttribute('aria-pressed', st.gamemode ? 'true' : 'false');
-            btn.disabled = busy;
+            btn.disabled = !hostControlConfigured || busy;
 
             if (sleeping) {
                 label.textContent = 'Game Mode';
@@ -562,12 +563,12 @@
             return fetch('/host/status', { mode: 'same-origin', cache: 'no-store' })
                 .then(resp => {
                     if (resp.status === 503) {
-                        setHostControlsVisible(false);
+                        setHostControlsEnabled(false);
                         stopHostPolling();
                         return null;
                     }
                     if (!resp.ok) return null;
-                    setHostControlsVisible(true);
+                    setHostControlsEnabled(true);
                     return resp.json();
                 })
                 .then(data => {
@@ -579,7 +580,7 @@
         }
 
         function toggleGameMode() {
-            if (hostActionInFlight) return;
+            if (!hostControlConfigured || hostActionInFlight) return;
             hostActionInFlight = true;
             hostPollSeq += 1;
             sleepingUntil = 0;
@@ -902,7 +903,7 @@
                 hdmi4
             </button>
         </div>
-        <div id="host-controls" class="host-controls" hidden>
+        <div id="host-controls" class="host-controls">
             <button id="host-power-btn" class="mdc-button mdc-button--raised" onclick="toggleHostPower()">
                 <span class="mdc-button__ripple"></span>
                 <i class="material-icons">power_settings_new</i><span id="host-power-label">Wake PC</span>
